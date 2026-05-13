@@ -1,137 +1,163 @@
-# SSD MobileNet V3 Object Detection (Flask App)
+# Emotion Recognition API (SSD Backend)
 
-A Flask web application that serves a fine-tuned **SSDLite320 MobileNet V3 Large** object detection model. Upload an image through the browser and get back the same image annotated with detected bounding boxes, class labels, and confidence scores.
+This service is a Flask-based inference API for facial emotion detection using a custom-trained SSDLite model with a MobileNetV3-Large backbone.
 
-## Features
+It accepts an uploaded image and returns:
 
-- Pre-loaded PyTorch / torchvision detection model (`ssdlite320_mobilenet_v3_large`)
-- Custom classification head rebuilt for your own class set
-- Simple upload form (`/`) and JSON-friendly prediction endpoint (`/predict`)
-- Results rendered as a base64-embedded Matplotlib visualization
-- Automatic GPU usage when CUDA is available, falls back to CPU
+- detected faces/emotion boxes,
+- class labels,
+- confidence scores,
+- and a base64-encoded annotated preview image.
 
-## Project Structure
+## Overview
 
+The backend in this folder is implemented in `app.py` and loads model artifacts from `./smodel` by default.
+
+Current default class list in `smodel/classes.json`:
+
+- `__background__`
+- `angry`
+- `fear`
+- `happy`
+- `neutral`
+- `sad`
+
+## Folder Structure
+
+```text
+ssd/
+|-- app.py
+|-- requirements.txt
+|-- README.md
+|-- model1/
+|   |-- best_model.pth
+|   `-- classes.json
+|-- model2/
+|   |-- best_model.pth
+|   `-- classes.json
+|-- smodel/
+|   |-- best_model.pth
+|   `-- classes.json
+`-- wmodel/
+      |-- best_model.pth
+      `-- history.json
 ```
-SSd_mobilnet V3/
-├── app.py                 # Main Flask application
-├── requirements.txt       # Python dependencies
-├── model/
-│   ├── best_model.pth     # Trained model weights
-│   └── classes.json       # List of class names
-├── templates/
-│   ├── index.html         # Upload form
-│   └── results.html       # Detection results page
-└── venv/                  # (optional) virtual environment
-```
+
+## Runtime Configuration
+
+Set in `app.py`:
+
+- `OUTPUT_DIR = './smodel'` - model artifact directory.
+- `IMG_SIZE = 320` - input image resize resolution.
+- `DEVICE = 'cuda' if available else 'cpu'` - inference device selection.
+- `SCORE_THRESH = 0.4` - minimum confidence threshold for returned detections.
 
 ## Requirements
 
-- Python 3.8+
-- (Optional) NVIDIA GPU with CUDA for faster inference
+- Python 3.10+
+- Optional CUDA-compatible GPU for faster inference
 
-Python dependencies (see [requirements.txt](./requirements.txt)):
+Install dependencies:
 
-- numpy
-- torch
-- torchvision
-- Pillow
-- Flask
-- matplotlib
+```bash
+pip install -r requirements.txt
+```
 
-## Installation
+`requirements.txt` includes:
 
-1. Clone or download the repository.
+- `numpy`
+- `torch`
+- `torchvision`
+- `Pillow`
+- `Flask`
+- `flask-cors`
+- `matplotlib`
 
-2. Create and activate a virtual environment:
+## Run the Service
 
-   ```bash
-   python -m venv venv
-   # Windows
-   venv\Scripts\activate
-   # macOS / Linux
-   source venv/bin/activate
-   ```
-
-3. Install dependencies:
-
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-   > For CUDA-enabled PyTorch, install the matching build from https://pytorch.org/ first.
-
-## Required Files
-
-Before running, make sure the `model/` folder contains:
-
-- `best_model.pth` — your trained SSDLite weights
-- `classes.json` — a JSON list of class names, e.g.
-
-  ```json
-  ["__background__", "cat", "dog", "person"]
-  ```
-
-You also need two templates under `templates/`:
-
-- `index.html` — a form that POSTs a file field named `file` to `/predict`
-- `results.html` — displays `image_data` (base64 PNG) and `predictions`
-
-## Configuration
-
-Edit the constants at the top of [app.py](./app.py):
-
-| Name           | Default                        | Purpose                                    |
-| -------------- | ------------------------------ | ------------------------------------------ |
-| `OUTPUT_DIR`   | `./model`                      | Folder containing weights and classes.json |
-| `IMG_SIZE`     | `320`                          | Input resolution fed to the model          |
-| `DEVICE`       | `cuda` if available else `cpu` | Inference device                           |
-| `SCORE_THRESH` | `0.4`                          | Minimum confidence for a detection         |
-
-## Running the App
+From this `ssd/` directory:
 
 ```bash
 python app.py
 ```
 
-The server starts on `http://0.0.0.0:5000`. Open `http://localhost:5000` in your browser.
+Default server:
 
-## Usage
+- Host: `0.0.0.0`
+- Port: `5000`
+- Debug: enabled
 
-### Web UI
+## API Endpoints
 
-1. Visit `/`.
-2. Choose an image file.
-3. Submit the form; the annotated image and per-detection scores are shown on the results page.
+### `GET /`
 
-### HTTP API
+Attempts to render `templates/index.html`.
 
-Send a `multipart/form-data` POST to `/predict` with a file field named `file`:
+Note: this repository currently does not include a `templates/` directory in `ssd/`. If you only need API usage, call `POST /predict` directly.
+
+### `POST /predict`
+
+Consumes `multipart/form-data` with a file field named `file`.
+
+Example:
 
 ```bash
 curl -X POST -F "file=@path/to/image.jpg" http://localhost:5000/predict
 ```
 
-The response is the rendered `results.html` page (HTML). Error cases return JSON:
+Success response (JSON):
 
 ```json
-{ "error": "No file part" }
+{
+   "image": "<base64_png>",
+   "image_mime": "image/png",
+   "detections": [
+      {
+         "box": [34.12, 20.05, 180.77, 220.88],
+         "label": "happy",
+         "score": 0.91
+      }
+   ],
+   "detection_count": 1,
+   "score_threshold": 0.4,
+   "image_size": 320
+}
 ```
 
-## How It Works
+Error responses:
 
-1. Loads `ssdlite320_mobilenet_v3_large` with no weights, then rebuilds `SSDLiteClassificationHead` for `NUM_CLASSES` derived from `classes.json`.
-2. Loads the fine-tuned weights from `best_model.pth` and switches the model to eval mode.
-3. On `/predict`, the uploaded image is resized to `IMG_SIZE`, normalized, and converted to a tensor batch.
-4. Detections with `score > SCORE_THRESH` are drawn with Matplotlib patches, then the figure is encoded as base64 PNG and rendered inline.
+- `400` if `file` is missing.
+- `400` if file name is empty.
+
+## Inference Pipeline
+
+1. Read uploaded image bytes and convert to RGB.
+2. Resize to `320 x 320`.
+3. Convert to tensor and normalize to `[0, 1]`.
+4. Run SSD inference in evaluation mode.
+5. Filter detections by `SCORE_THRESH`.
+6. Draw boxes/labels using Matplotlib.
+7. Return structured JSON plus an annotated image preview.
+
+## Notes for Model Switching
+
+To use a different trained model (`model1` or `model2`):
+
+1. Set `OUTPUT_DIR` to that folder.
+2. Ensure `best_model.pth` and `classes.json` match each other.
+3. Restart the Flask service.
 
 ## Troubleshooting
 
-- **`FileNotFoundError: ./model/classes.json`** — create the `model/` folder and add `classes.json` + `best_model.pth`.
-- **CUDA out of memory** — run on CPU by setting `DEVICE = 'cpu'`.
-- **Template not found** — ensure `templates/index.html` and `templates/results.html` exist.
-- **Slow first request** — the model loads at startup; subsequent requests are much faster.
+- `FileNotFoundError` for classes or weights:
+   - verify `OUTPUT_DIR` path and required files.
+- Label mismatch or wrong predictions:
+   - ensure weights and `classes.json` come from the same training run.
+- `TemplateNotFound` on `/`:
+   - add `templates/index.html`, or skip `/` and use `POST /predict`.
+- CUDA memory issues:
+   - force CPU by setting `DEVICE = 'cpu'`.
 
-## License
+## Intended Use
 
-This project is provided as-is for educational and research purposes.
+This backend is intended for research and educational use in emotion recognition workflows.
